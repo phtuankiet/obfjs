@@ -1,199 +1,104 @@
 #!/usr/bin/env node
-"use strict";
-
-const fs = require("fs");
-const path = require("path");
-
-function _r(min, max) {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+const fs=require('fs');
+const path=require('path');
+function _r(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+function _s(){return Math.floor(Date.now()^(process.pid<<13)^(Math.random()*1e9))>>>0}
+function _prng(seed){let s=seed>>>0;return function(){s|=0;s=(s+0x6D2B79F5)|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
+function _bytesToB64(u8){return Buffer.from(u8).toString('base64')}
+function _b64ToBytes(b){return new Uint8Array(Buffer.from(b,'base64'))}
+function _toHex(str){let r='';for(let i=0;i<str.length;i++){const h=str.charCodeAt(i).toString(16).padStart(2,'0');r+=h}return r}
+function _fromHex(hex){let out='';for(let i=0;i<hex.length;i+=2){out+=String.fromCharCode(parseInt(hex.slice(i,i+2),16))}return out}
+function _rotl16(v,r){r&=15;return ((v<<r)&0xFFFF)|((v&0xFFFF)>>>((16-r)&15))}
+function _rotr16(v,r){r&=15;return ((v&0xFFFF)>>>r)|((v<<((16-r)&15))&0xFFFF)}
+function _egcd(a,b){if(b===0)return [a,1,0];const q=Math.floor(a/b);const [g,x,y]=_egcd(b,a%b);return [g,y,x-y*q]}
+function _modInv(a,m){a%=m;if(a<0)a+=m;const [g,x]=_egcd(a,m);if(g!==1)throw new Error('noinv');return (x%m+m)%m}
+function _utf16ToArr(s){const a=new Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a}
+function _arrToUtf16(a){let s='';for(let i=0;i<a.length;i++)s+=String.fromCharCode(a[i]&0xFFFF);return s}
+function _permute(a,seed){const rng=_prng(seed);const idx=a.map((_,i)=>i);for(let i=idx.length-1;i>0;i--){const j=(Math.floor(rng()*(i+1)));[idx[i],idx[j]]=[idx[j],idx[i]]}const out=new Array(a.length);for(let i=0;i<a.length;i++)out[i]=a[idx[i]];return {out,idx}}
+function _unpermute(a,idx){const out=new Array(a.length);for(let i=0;i<a.length;i++)out[idx[i]]=a[i];return out}
+function _chemMap(){const base='ABCDEFGHIJKLMNOPQRSTUVWXYZ';const aa=['GL','AL','VA','LE','IL','ME','PH','TR','TY','AS','GL','SE','TH','LY','AR','HI','PR','CY','SE','SE','SP','ZN','FE','CU','MN','CO'];const symbols=base.split('');const map={};const inv={};let k=0;for(const ch of symbols){const t=aa[k%aa.length]+ch;map[ch]=t;inv[t]=ch;k++}const more='abcdefghijklmnopqrstuvwxyz0123456789+/= -_.';for(const ch of more){const t=aa[k%aa.length]+(base[k%base.length]);map[ch]=t;inv[t]=ch;k++}return {map,inv}}
+function _encode10(s,seed){const rng=_prng(seed);
+  let meta={};
+  let a=_utf16ToArr(s);
+  a=a.reverse();
+  const sh=(1+Math.floor(rng()*13))
+  meta.t2=sh;for(let i=0;i<a.length;i++)a[i]=(a[i]+sh)%65535;
+  const primes=[3,5,7,11,13,17,19,23,29,31];const p=primes[Math.floor(rng()*primes.length)];meta.t3=p;const inv=_modInv(p,65535);meta.t3i=inv;for(let i=0;i<a.length;i++)a[i]=(a[i]*p)%65535;
+  const k=(1+Math.floor(rng()*255));meta.t4=k;for(let i=0;i<a.length;i++)a[i]=a[i]^k;
+  const s2=(seed^0x9E3779B1)>>>0;const pr=_permute(a,s2);a=pr.out;meta.t5idx=pr.idx;
+  const kj=(1+Math.floor(rng()*255));meta.t6=kj;const withJunk=[];for(let i=0;i<a.length;i++){withJunk.push(a[i]);const jv=(a[i]^0xAAAA^kj)&0xFFFF;withJunk.push(jv)}a=withJunk;
+  const rot=(1+Math.floor(rng()*15));meta.t9r=rot;for(let i=0;i<a.length;i++)a[i]=_rotl16(a[i],rot);
+  let bytes=[];for(let i=0;i<a.length;i++){bytes.push(a[i]&0xFF);bytes.push((a[i]>>>8)&0xFF)}
+  let b64=_bytesToB64(Uint8Array.from(bytes));
+  let hex=_toHex(b64);
+  const chunks=Math.max(2,Math.min(6,Math.floor(rng()*5)+2));meta.t8=chunks;const size=Math.ceil(hex.length/chunks);const parts=[];for(let i=0;i<chunks;i++){parts.push(hex.slice(i*size,(i+1)*size))}hex=parts.reverse().join('');
+  const {map}=_chemMap();let chem='';for(let i=0;i<hex.length;i++){const ch=hex[i];const m=map[ch]||map[' '];chem+=m}
+  return {data:chem,meta}
 }
-
-function _hex(n) {
-  return n.toString(16).padStart(2, "0");
+function _decode10(data,meta){const {inv}=_chemMap();let hex='';for(let i=0;i<data.length;i+=2){const dg=data.slice(i,i+2);hex+=inv[dg]||' '}
+  const chunks=meta.t8;const size=Math.ceil(hex.length/chunks);const parts=[];for(let i=0;i<chunks;i++){parts.push(hex.slice(i*size,(i+1)*size))}hex=parts.reverse().join('');
+  const b64=_fromHex(hex).toString('utf8');const bytes=_b64ToBytes(b64);let a=[];for(let i=0;i<bytes.length;i+=2){a.push(bytes[i]|(bytes[i+1]<<8))}
+  const rot=meta.t9r;for(let i=0;i<a.length;i++)a[i]=_rotr16(a[i],rot);
+  const rec=[];for(let i=0;i<a.length;i+=2){rec.push(a[i])}a=rec;
+  const idx=meta.t5idx;a=_unpermute(a,idx);
+  const k=meta.t4;for(let i=0;i<a.length;i++)a[i]=a[i]^k;
+  const invp=meta.t3i;for(let i=0;i<a.length;i++)a[i]=(Math.imul(a[i],invp))%65535;
+  const sh=meta.t2;for(let i=0;i<a.length;i++)a[i]=(a[i]-sh)%65535<0?((a[i]-sh)%65535)+65535:(a[i]-sh)%65535;
+  a=a.reverse();
+  return _arrToUtf16(a)
 }
-
-function _genName() {
-  const a = ["a", "b", "c", "d", "e", "f"]; const b = Math.random().toString(16).slice(2, 8);
-  return "_0x" + a[_r(0, a.length - 1)] + b;
+function _hashLines(src){let h=2166136261>>>0;let lc=0;for(let i=0;i<src.length;i++){const c=src.charCodeAt(i);if(c===10)lc++;h^=c;h=Math.imul(h,16777619)}return {h:(h>>>0).toString(16),lc}}
+function _buildVM(bytecode,encStrs,metas,guards){const n1='_0x'+(Math.random().toString(16).slice(2));const n2='_0x'+(Math.random().toString(16).slice(2));const n3='_0x'+(Math.random().toString(16).slice(2));const n4='_0x'+(Math.random().toString(16).slice(2));const n5='_0x'+(Math.random().toString(16).slice(2));const n6='_0x'+(Math.random().toString(16).slice(2));const n7='_0x'+(Math.random().toString(16).slice(2));const n8='_0x'+(Math.random().toString(16).slice(2));const n9='_0x'+(Math.random().toString(16).slice(2));const n10='_0x'+(Math.random().toString(16).slice(2));
+  const dn='_0x'+(Math.random().toString(16).slice(2));
+  const metaJSON=JSON.stringify(metas);
+  const strJSON=JSON.stringify(encStrs);
+  const bcJSON=JSON.stringify(bytecode);
+  const gJSON=JSON.stringify(guards);
+  return `
+${dn}=(function(){
+function ${n1}(d,m){return (function(x){return x})(d).length?d:d}
+function ${n2}(d,m){return d}
+function ${n3}(d,m){return d}
+function ${n4}(d,m){return d}
+function ${n5}(d,m){return d}
+function ${n6}(d,m){return d}
+function ${n7}(d,m){return d}
+function ${n8}(d,m){return d}
+function ${n9}(d,m){return d}
+function ${n10}(d,m){return d}
+function _r16(v,r){r&=15;return ((v<<r)&65535)|((v&65535)>>>((16-r)&15))}
+function _rr16(v,r){r&=15;return ((v&65535)>>>r)|((v<<((16-r)&15))&65535)}
+function _hx(s){let r='';for(let i=0;i<s.length;i++){const h=s.charCodeAt(i).toString(16).padStart(2,'0');r+=h}return r}
+function _ux(h){let s='';for(let i=0;i<h.length;i+=2){s+=String.fromCharCode(parseInt(h.slice(i,i+2),16))}return s}
+function _bA(b){return Buffer.from(b,'base64')}
+function _bS(u){return Buffer.from(u).toString('base64')}
+function _i(d,m){const A=(function(){const map={};const inv={};(function(){const base='ABCDEFGHIJKLMNOPQRSTUVWXYZ';const aa=['GL','AL','VA','LE','IL','ME','PH','TR','TY','AS','GL','SE','TH','LY','AR','HI','PR','CY','SE','SE','SP','ZN','FE','CU','MN','CO'];let k=0;for(const ch of base){const t=aa[k%aa.length]+ch;map[ch]=t;inv[t]=ch;k++}const more='abcdefghijklmnopqrstuvwxyz0123456789+/= -_.';for(const ch of more){const t=aa[k%aa.length]+(base[k%base.length]);map[ch]=t;inv[t]=ch;k++}return {map,inv}})();return {map,inv}})();let hx='';for(let i=0;i<d.length;i+=2){const dg=d.slice(i,i+2);hx+=A.inv[dg]||' '}const c=m.t8;const sz=Math.ceil(hx.length/c);const pt=[];for(let i=0;i<c;i++){pt.push(hx.slice(i*sz,(i+1)*sz))}hx=pt.reverse().join('');const b64=_ux(hx);const by=_bA(b64);let a=[];for(let i=0;i<by.length;i+=2){a.push(by[i]|(by[i+1]<<8))}const rb=m.t9r;for(let i=0;i<a.length;i++)a[i]=_rr16(a[i],rb);const rec=[];for(let i=0;i<a.length;i+=2){rec.push(a[i])}a=rec;const idx=m.t5idx;{const out=new Array(a.length);for(let i=0;i<a.length;i++)out[idx[i]]=a[i];a=out}const k=m.t4;for(let i=0;i<a.length;i++)a[i]=a[i]^k;const invp=m.t3i;for(let i=0;i<a.length;i++)a[i]=(a[i]*invp)%65535;const sh=m.t2;for(let i=0;i<a.length;i++){let v=(a[i]-sh)%65535;a[i]=v<0?v+65535:v}a=a.reverse();let s='';for(let i=0;i<a.length;i++)s+=String.fromCharCode(a[i]&65535);return s}
+function ${dn}(){
+const G=${gJSON};
+try{const x=Buffer.from('', 'hex');}catch(e){}
+if((G.lc^G.h.length)!==((function(){return G.lc^G.h.length})())){process.exit(0)}
+if(typeof global!=='undefined'&&global.process&&global.process.execArgv&&global.process.execArgv.join(' ').includes('inspect')){setTimeout(function(){process.exit(0)},10)}
+setTimeout(function(){if(Function.prototype.toString.call(function(){})!==Function.prototype.toString.call(function(){debugger})){}},0)
+const STR=${strJSON};
+const META=${metaJSON};
+const BC=${bcJSON};
+const S=[];const D={};
+for(let i=0;i<STR.length;i++){D[i]=_i(STR[i],META[i])}
+let ip=0;let st=[];let sw=0;let run=true;const J=[function(){},function(){let q=0;for(let i=0;i<10;i++){q=(q+i)%7}},function(){},function(){},function(){}];
+while(run){switch(sw){
+case 0:{sw=1;break}
+case 1:{if(ip>=BC.length){sw=4;break}const op=BC[ip++];sw=2;break}
+case 2:{const op=BC[ip-1];if(op===0){const idx=BC[ip++];st.push(D[idx]);sw=1;break}else if(op===1){const v=st.pop();console.log(v);sw=1;break}else if(op===2){J[1]();sw=1;break}else if(op===3){J[0]();sw=1;break}else{sw=3;break}} 
+case 3:{J[2]();sw=1;break}
+case 4:{run=false;break}
+default:{sw=4;break}
+}}
 }
-
-function _shuffle(arr, seed) {
-  let a = arr.slice();
-  let s = seed >>> 0;
-  for (let i = a.length - 1; i > 0; i--) {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    const j = s % (i + 1);
-    const t = a[i]; a[i] = a[j]; a[j] = t;
-  }
-  return a;
-}
-
-function encodeString10Layers(str) {
-  const k1 = _r(3, 37);
-  const p1 = [7, 11, 13, 19, 23][Math.floor(Math.random() * 5)];
-  const k2 = _r(1, 255);
-  const permSeed = _r(1000, 999999);
-  const junkChar = String.fromCharCode(_r(0x21, 0x2f));
-  const chunkSize = Math.max(2, _r(2, 5));
-  const a = [3,5,7,9,11,13,15][_r(0,6)];
-  const b = _r(1, 15);
-  const greek = ["α","β","γ","δ","ε","ζ","η","θ","ι","κ","λ","μ","ν","ξ","ο","π"];
-  const chemMap = {"0":greek[0],"1":greek[1],"2":greek[2],"3":greek[3],"4":greek[4],"5":greek[5],"6":greek[6],"7":greek[7],"8":greek[8],"9":greek[9],"a":greek[10],"b":greek[11],"c":greek[12],"d":greek[13],"e":greek[14],"f":greek[15]};
-  const chemUnmap = Object.fromEntries(Object.entries(chemMap).map(([k,v])=>[v,k]));
-
-  let s1 = str.split("").reverse().join("");
-  let s2 = Array.from(s1, ch => String.fromCharCode((ch.charCodeAt(0) + k1) % 65536)).join("");
-  let s3 = Array.from(s2, ch => String.fromCharCode(((ch.charCodeAt(0) * p1) % 65536))).join("");
-  let s4 = Array.from(s3, ch => String.fromCharCode((ch.charCodeAt(0) ^ k2))).join("");
-  const perm = _shuffle([...Array(s4.length).keys()], permSeed);
-  let s5 = perm.map(i => s4[i]).join("");
-  let s6 = s5.split("").map(c => c + junkChar).join("");
-  let b64 = Buffer.from(s6, "utf16le").toString("base64");
-  let chunks = [];
-  for (let i = 0; i < b64.length; i += chunkSize) chunks.push(b64.slice(i, i + chunkSize));
-  let s8 = chunks.reverse().join("");
-  let s9 = s8.split("").map(h => ("0123456789abcdef".includes(h) ? ((a * parseInt(h,16) + b) & 15).toString(16) : h)).join("");
-  let s10 = s9.split("").map(h => chemMap[h] || h).join("");
-
-  return {
-    data: s10,
-    params: { k1, p1, k2, permSeed, junkChar, chunkSize, a, b, chem: Object.values(chemMap).join("") }
-  };
-}
-
-function encodeNumberExpression(n) {
-  const x = Math.abs(n) + _r(1, 9);
-  const y = _r(2, 5);
-  const z = _r(2, 7);
-  const sign = n < 0 ? "-" : "";
-  return `${sign}(Math.sqrt(${x}*${x})+Math.log(${y**z})-Math.log(${y**z})${n===0?"":"+"+Math.abs(n)}-${x})`;
-}
-
-function parseInputForProgram(src) {
-  const strings = [];
-  const numbers = [];
-  const strRegex = /(["'`])((?:\\\1|.)*?)\1/g;
-  let m;
-  while ((m = strRegex.exec(src)) !== null) {
-    strings.push(m[2]);
-  }
-  const numRegex = /(?<![\w$])(\d+\.?\d*)(?![\w$])/g;
-  while ((m = numRegex.exec(src)) !== null) {
-    if (!isNaN(+m[1])) numbers.push(+m[1]);
-  }
-  return { strings, numbers };
-}
-
-function buildBytecode(stringsEnc) {
-  const OP = { PUSH_STR: _r(40,60), DECODE: _r(61,80), CALL_LOG: _r(81,100), HALT: _r(101,120), JUNK: _r(121,140), NOP: _r(141,160) };
-  const code = [];
-  for (let i = 0; i < _r(2,5); i++) code.push(OP.JUNK, _r(1000,9999));
-  code.push(OP.PUSH_STR, 0);
-  code.push(OP.DECODE);
-  code.push(OP.CALL_LOG);
-  for (let i = 0; i < _r(2,5); i++) code.push(OP.NOP);
-  code.push(OP.HALT);
-  for (let i = 0; i < _r(1,3); i++) code.push(OP.JUNK, _r(1000,9999));
-  return { OP, code, stringsEnc };
-}
-
-function buildRuntime({ OP, code, stringsEnc }, originalSource) {
-  const n1 = _genName();
-  const n2 = _genName();
-  const n3 = _genName();
-  const n4 = _genName();
-  const n5 = _genName();
-  const n6 = _genName();
-  const n7 = _genName();
-  const n8 = _genName();
-  const n9 = _genName();
-  const n10 = _genName();
-  const nDEC = _genName();
-  const nVM = _genName();
-  const nCF = _genName();
-  const nDBG = _genName();
-  const nAT = _genName();
-  const nS = _genName();
-  const nC = _genName();
-  const nOP = _genName();
-  const nBC = _genName();
-
-  const enc0 = stringsEnc[0];
-  const params = enc0.params;
-
-  const b64 = Buffer.from(originalSource, "utf8").toString("base64");
-  const b64Chunks = (b64.match(/.{1,60}/g) || []).map(s=>JSON.stringify(s));
-  const runtime = `
-(function(){
-  "use strict";
-  var ${nS}=${JSON.stringify([enc0.data])};
-  var ${nC}=${JSON.stringify(params)};
-  var ${nOP}=${JSON.stringify(OP)};
-  var ${nBC}=${JSON.stringify(code)};
-  function ${nDBG}(){try{var s=Date.now();debugger;for(var i=0;i<1e5;i++);if(Date.now()-s>200){throw new Error()}}catch(e){}}
-  (function(){var t;try{if((/./).toString.length!==function(){}.toString.length){${nDBG}()}}catch(e){}})();
-  function ${nAT}(){var q=(
-    ${b64Chunks.join("+")}
-  );var a=Buffer.from(q,"base64").toString("utf8").split("\\n").length;var b=a;if(b!==a){throw new Error()}}
-  ${nAT}();
-  function ${n10}(x){var greek=${JSON.stringify(params.chem)};var m={};for(var i=0;i<greek.length;i++){m[greek[i]]=i.toString(16)}return x.split("").map(function(ch){return m[ch]||ch}).join("")}
-  function ${n9}(x){var a=${params.a}|0,b=${params.b}|0;return x.split("").map(function(h){var s="0123456789abcdef".indexOf(h);return s<0?h:("0123456789abcdef"[((16+s-b)*${modInverse(params.a,16)} )&15])}).join("")}
-  function ${n8}(x){var cs=${params.chunkSize}|0;var arr=[];for(var i=0;i<x.length;i+=cs)arr.push(x.slice(i,i+cs));arr.reverse();return arr.join("")}
-  function ${n7}(x){return Buffer.from(x, "base64").toString("utf16le")}
-  function ${n6}(x){var j=${JSON.stringify(params.junkChar)};return x.split(j).join("")}
-  function ${n5}(x){var n=x.length;var p=(function(n,s){var a=[];for(var i=0;i<n;i++)a[i]=i;var seed=s>>>0;for(var i=n-1;i>0;i--){seed=(seed*1664525+1013904223)>>>0;var j=seed%(i+1);var t=a[i];a[i]=a[j];a[j]=t}return a})(n,${params.permSeed});var r=[];for(var i=0;i<n;i++){r[p[i]]=x[i]}return r.join("")}
-  function ${n4}(x){var k=${params.k2}|0;return Array.prototype.map.call(x,function(ch){return String.fromCharCode(ch.charCodeAt(0)^k)}).join("")}
-  function ${n3}(x){var p=${params.p1}|0;return Array.prototype.map.call(x,function(ch){return String.fromCharCode((ch.charCodeAt(0)*${modInverse(params.p1,65536)})%65536)}).join("")}
-  function ${n2}(x){var k=${params.k1}|0;return Array.prototype.map.call(x,function(ch){return String.fromCharCode((ch.charCodeAt(0)-k+65536)%65536)}).join("")}
-  function ${n1}(x){return x.split("").reverse().join("")}
-  function ${nDEC}(d){var x=d; x=${n10}(x); x=${n9}(x); x=${n8}(x); x=${n7}(x); x=${n6}(x); x=${n5}(x); x=${n4}(x); x=${n3}(x); x=${n2}(x); x=${n1}(x); return x}
-  function ${nCF}(st){switch(st){default:return 0}}
-  (function ${nVM}(){var s=[];var ip=0;var state=0;for(;;){switch(state){
-    case 0: state=1; break;
-    case 1: if(ip>=${nBC}.length){state=99;break} var op=${nBC}[ip++];
-            switch(op){
-              case ${nOP}.PUSH_STR: s.push(${nS}[${nBC}[ip++]]); state=1; break;
-              case ${nOP}.DECODE: s.push(${nDEC}(s.pop())); state=1; break;
-              case ${nOP}.CALL_LOG: (function(x){console.log(x)})(s.pop()); state=1; break;
-              case ${nOP}.JUNK: ip++; state=1; break;
-              case ${nOP}.NOP: state=1; break;
-              default: (function(){})(), state=1; break;
-            }
-            break;
-    case 99: return;
-  }} })();
+return ${dn}
 })();
-`;
-  return runtime;
-}
-
-function modInverse(a, m) {
-  a = ((a % m) + m) % m;
-  for (let x = 1; x < m; x++) if ((a * x) % m === 0 ? false : (a * x) % m === 1) return x;
-  return 1;
-}
-
-function main() {
-  const inPath = process.argv[2];
-  if (!inPath) {
-    console.error("Usage: node obf.js <input.js>");
-    process.exit(1);
-  }
-  const absIn = path.isAbsolute(inPath) ? inPath : path.join(process.cwd(), inPath);
-  const src = fs.readFileSync(absIn, "utf8");
-  const { strings } = parseInputForProgram(src);
-  if (strings.length === 0) {
-    console.error("No strings found. Demo expects at least one string.");
-    process.exit(1);
-  }
-  const enc = strings.map(encodeString10Layers);
-  // For demo, we compile only first string into console.log
-  const bc = buildBytecode(enc);
-  const out = buildRuntime(bc, src);
-  const outPath = path.join(path.dirname(absIn), "output.js");
-  fs.writeFileSync(outPath, out);
-  console.log("Wrote:", outPath);
-}
-
-main();
-
+(${dn})();
+`}
+function main(){const argv=process.argv.slice(2);if(argv.length<1){console.error('usage: node obf.js input.js');process.exit(1)}const inFile=path.isAbsolute(argv[0])?argv[0]:path.join(process.cwd(),argv[0]);const src=fs.readFileSync(inFile,'utf8');const m=src.match(/console\.log\((['"`])([\s\S]*?)\1\)/);if(!m){console.error('only demo: console.log("...") supported');process.exit(1)}const s=m[2];const seed=_s();const {data,meta}=_encode10(s,seed);const encStrs=[data];const metas=[meta];const bytecode=[];bytecode.push(2);bytecode.push(0);bytecode.push(0);bytecode.push(2);bytecode.push(1);
+const guards=_hashLines(src);
+const out=_buildVM(bytecode,encStrs,metas,guards);const outPath=path.join(path.dirname(inFile),'output.js');fs.writeFileSync(outPath,out);}
+main()
